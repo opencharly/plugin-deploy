@@ -1,0 +1,40 @@
+# ORG-WIDE TAG-ON-MERGE DISPATCHER — installed in every opencharly repo.
+name: tag-on-merge
+
+# A merge to the default branch is a `push`: the gate arms auto-merge with the org App, so the
+# merge starts workflow runs. The central tagger does the rest: it sweeps the merged pull
+# requests of its window, tags each at its merge commit and asserts every one carries a tag,
+# one run per repository at a time. A run that fails is red at its own merge.
+on:
+  push:
+    branches:
+      - main
+      - master
+      - stable
+
+
+# Granted per job, never workflow-wide.
+permissions: {}
+
+# A queued duplicate is harmless to drop: every run sweeps the whole window. The tagger holds
+# its own group, never this one.
+concurrency:
+  group: tag-on-merge-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    permissions:
+      # The called job's declarations must stay within this grant: a called job that declares a
+      # scope above its caller's grant fails the WHOLE run at startup, with zero jobs. The tagger
+      # writes with the App token, so its GITHUB_TOKEN only reads.
+      contents: read
+    # Callers track the main branch ON PURPOSE: a merge to the tagger is every repo's tagger.
+    # D-REF-10 allows a reusable workflow to name its producer's default branch, where the
+    # unpinned-uses rule asks for a commit.
+    # jactionlint ignore=unpinned-uses
+    uses: opencharly/.github/.github/workflows/tag-on-merge.yml@main
+    # The two secrets the tagger mints its App token from, by name.
+    secrets:
+      CHARLY_AUTO_MERGE_APP_ID: ${{ secrets.CHARLY_AUTO_MERGE_APP_ID }}
+      CHARLY_AUTO_MERGE_PRIVATE_KEY: ${{ secrets.CHARLY_AUTO_MERGE_PRIVATE_KEY }}
