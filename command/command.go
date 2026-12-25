@@ -170,9 +170,18 @@ func (h *host) add(ctx context.Context, deployment, kind string, from []string, 
 	return h.start(ctx, deployment)
 }
 
+// deployed is a deployment as core resolves it. The name of a box is refused before anything is written.
+func (h *host) deployed(ctx context.Context, deployment string) (spec.Resolved, error) {
+	resolved, err := h.core.Project(ctx, deployment)
+	if err == nil && resolved.Kind == "candy" {
+		err = fmt.Errorf("%s is a box, and no deployment; `charly deploy add <name> %[1]s` makes one from it", deployment)
+	}
+	return resolved, err
+}
+
 // start places the volumes of a deployment that have no place yet, and asks core to realize it.
 func (h *host) start(ctx context.Context, deployment string) error {
-	resolved, err := h.core.Project(ctx, deployment)
+	resolved, err := h.deployed(ctx, deployment)
 	if err != nil {
 		return err
 	}
@@ -191,7 +200,7 @@ func (h *host) del(ctx context.Context, deployment string) error {
 	if err != nil {
 		return err
 	}
-	resolved, err := h.core.Project(ctx, deployment)
+	resolved, err := h.deployed(ctx, deployment)
 	if err != nil {
 		return err
 	}

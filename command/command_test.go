@@ -420,6 +420,14 @@ func TestTheNameAloneStartsWhatIsThere(t *testing.T) {
 	refuse(t, plugin, root, "nobody is no node of the call", "add", "nobody")
 }
 
+func TestABoxIsNoDeployment(t *testing.T) {
+	h, plugin, root := begin(t, "", true)
+	const want = "web-box is a box, and no deployment; `charly deploy add <name> web-box` makes one from it"
+	refuse(t, plugin, root, want, "add", "web-box")
+	refuse(t, plugin, root, want, "del", "web-box")
+	expect(t, h, "") // its shared volume is not placed either
+}
+
 func TestOfTwoWithOneNameTheProjectsIsMeant(t *testing.T) {
 	const local = "taken: {pod: {description: This machine's., from: web-box}}\nshared-cache: {volume: {description: Shared.}}\n"
 	h, plugin, root := begin(t, local, true)
