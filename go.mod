@@ -3,8 +3,8 @@ module github.com/opencharly/plugin-deploy
 go 1.27.5
 
 require (
-	github.com/opencharly/sdk v0.2026357.242
-	github.com/opencharly/spec v0.2026357.2100
+	github.com/opencharly/sdk v0.2026361.605
+	github.com/opencharly/spec v0.2026361.612
 	go.yaml.in/yaml/v4 v4.0.0
 )
 
