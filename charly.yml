@@ -6,7 +6,7 @@ plugin-deploy:
         removes it again.
     module: github.com/opencharly/plugin-deploy
     need:
-        host: {local_document: {}, transition: {}}
+        host: {local_document: {}, realize: {}, transition: {}}
     provide:
         subcommand: {deploy: {}}
     step:

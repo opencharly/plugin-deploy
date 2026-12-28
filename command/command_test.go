@@ -31,9 +31,9 @@ type core struct {
 	local   string            // the local document
 	project string            // the project's document, when the call has one
 	boxes   map[string]string // the body of a node, by the import value that reaches it and its name
-	moved   []string          // the transitions asked for
+	moved   []string          // the realizations and transitions asked for
 	written int               // the puts that changed the document
-	fails   string            // the transition to this state fails
+	fails   string            // the move to this state fails
 	refuses string            // a document with this text is `invalid`
 	puts    int               // the puts so far
 	between map[int]func()    // what another command does right before the put of that number
@@ -160,25 +160,48 @@ func (h *core) node(name string) (string, map[string]any) {
 }
 
 func (h *core) Transition(_ context.Context, in *pb.TransitionInput) (*pb.TransitionOutput, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	var ask spec.TransitionRequest
 	if err := json.Unmarshal(in.GetTransition(), &ask); err != nil {
 		return nil, err
 	}
+	return &pb.TransitionOutput{Transition: []byte("{}")}, h.move(ask.Identity, ask.To, in.GetHeaderJson())
+}
+
+// Realize says a line and answers a venue, as the driver of a pod does through core.
+func (h *core) Realize(in *pb.RealizeInput, to pb.Charly_RealizeServer) error {
+	var ask spec.NodeRequest
+	if err := json.Unmarshal(in.GetRealize(), &ask); err != nil {
+		return err
+	}
+	if err := h.move(ask.Identity, "realized", in.GetHeaderJson()); err != nil {
+		return err
+	}
+	said := base64.StdEncoding.EncodeToString([]byte("the driver of " + string(ask.Identity) + " says hello\n"))
+	for _, arm := range []string{`{"resize":{"height":24,"width":80}}`, fmt.Sprintf(`{"chunk":{"stream":"stdout","data":%q}}`, said)} {
+		if err := to.Send(&pb.StreamFrame{StreamJson: []byte(arm)}); err != nil {
+			return err
+		}
+	}
+	return to.Send(&pb.StreamFrame{ReplyJson: []byte(`{"venue":{"container":{"driver":"podman","name":"x"},"access":["exec"]}}`)})
+}
+
+// move notes that a deployment is asked to be in a state, under the key of its kind.
+func (h *core) move(identity spec.Ref, state string, headerJSON []byte) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	var header struct{ Key string }
-	if err := json.Unmarshal(in.GetHeaderJson(), &header); err != nil {
-		return nil, err
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return err
 	}
-	kind, body := h.node(string(ask.Identity))
+	kind, body := h.node(string(identity))
 	if body == nil || header.Key != "kind:"+kind {
-		return nil, callerror.Errorf("denied", "%s %s is no node of the call", header.Key, ask.Identity)
+		return callerror.Errorf("denied", "%s %s is no node of the call", header.Key, identity)
 	}
-	if ask.To == h.fails {
-		return nil, callerror.Errorf("unavailable", "the engine does not answer")
+	if state == h.fails {
+		return callerror.Errorf("unavailable", "the engine does not answer")
 	}
-	h.moved = append(h.moved, string(ask.Identity)+" "+ask.To)
-	return &pb.TransitionOutput{Transition: []byte("{}")}, nil
+	h.moved = append(h.moved, string(identity)+" "+state)
+	return nil
 }
 
 func tree(document string) map[string]any {
@@ -372,7 +395,7 @@ shared-cache:
   volume:
     description: The volume shared-cache, first mounted by web.
     host: $CHARLY_DATA_HOME/volume/shared-cache
-`, "web running")
+`, "web realized")
 
 	// A second deployment uses the import and the shared volume that are there.
 	before := h.local
@@ -384,7 +407,7 @@ shared-cache:
     mount:
       data:
         host: $CHARLY_DATA_HOME/volume/web-2--data
-`, "web running", "web-2 running")
+`, "web realized", "web-2 realized")
 }
 
 func TestABoxOfARepositoryIsImportedAtItsTag(t *testing.T) {
@@ -420,7 +443,7 @@ one:
     pod:
         description: The newest shell.
         from: a.shell
-`, "one running")
+`, "one realized")
 }
 
 func TestALocalDeploymentHasAConnectionAndCandies(t *testing.T) {
@@ -443,7 +466,7 @@ server:
     connect: {ssh: {host: 10.0.0.4}}
     require:
       - tools.jq
-`, "laptop running", "server running")
+`, "laptop realized", "server realized")
 }
 
 func TestATakenNameWritesNothing(t *testing.T) {
@@ -462,14 +485,14 @@ func TestTheNameAloneStartsWhatIsThere(t *testing.T) {
 	const local = "import:\n    a: '@github.com/opencharly/arch:latest'\nmine: {pod: {description: Mine., from: a.shell}}\n"
 	h, plugin, root := begin(t, local, true)
 	succeed(t, plugin, root, "add", "mine")
-	expect(t, h, local, "mine running")
+	expect(t, h, local, "mine realized")
 	// The volumes of the project's own deployment are placed by the project; a shared one is this machine's.
 	succeed(t, plugin, root, "add", "taken")
 	expect(t, h, local+`shared-cache:
     volume:
         description: The volume shared-cache, first mounted by taken.
         host: $CHARLY_DATA_HOME/volume/shared-cache
-`, "mine running", "taken running")
+`, "mine realized", "taken realized")
 	refuse(t, plugin, root, "nobody is no node of the call", "add", "nobody")
 }
 
@@ -486,7 +509,7 @@ func TestOfTwoWithOneNameTheProjectsIsMeant(t *testing.T) {
 	h, plugin, root := begin(t, local, true)
 	succeed(t, plugin, root, "add", "taken")
 	succeed(t, plugin, root, "del", "taken")
-	expect(t, h, local, "taken running", "taken absent")
+	expect(t, h, local, "taken realized", "taken absent")
 }
 
 func TestAPlacedVolumeStaysWhereItIs(t *testing.T) {
@@ -502,7 +525,7 @@ shared-cache: {volume: {description: Shared., host: /srv/cache}}
 `
 	h, plugin, root := begin(t, local, true)
 	succeed(t, plugin, root, "add", "web")
-	expect(t, h, strings.Replace(local, "type: encrypted}", "type: encrypted, host: $CHARLY_DATA_HOME/volume/web--state}", 1), "web running")
+	expect(t, h, strings.Replace(local, "type: encrypted}", "type: encrypted, host: $CHARLY_DATA_HOME/volume/web--state}", 1), "web realized")
 }
 
 // TestAnImportedDeploymentGetsNoHost: the deployment is the project's import, not the local document's, so the
@@ -521,7 +544,7 @@ func TestAnImportedDeploymentGetsNoHost(t *testing.T) {
 	h, plugin, root := begin(t, "", true)
 	h.boxes["@github.com/opencharly/arch:v2026.276.1200 mypod"] = "{pod: {description: An imported pod., mount: {data: {path: /data}}}}"
 	succeed(t, plugin, root, "add", "arch.mypod")
-	expect(t, h, "", "arch.mypod running")
+	expect(t, h, "", "arch.mypod realized")
 }
 
 // TestAMountNamedForAProjectNodePlacesNoVolume: the project's document writes the volume, so the local one does
@@ -535,7 +558,7 @@ func TestAMountNamedForAProjectNodePlacesNoVolume(t *testing.T) {
 `
 	h, plugin, root := begin(t, local, true)
 	succeed(t, plugin, root, "add", "web")
-	expect(t, h, local, "web running")
+	expect(t, h, local, "web realized")
 }
 
 func TestADottedVolumeNameInTheDocumentIsNotPlaced(t *testing.T) {
@@ -555,17 +578,26 @@ func TestADottedVolumeNameInTheDocumentIsNotPlaced(t *testing.T) {
     volume:
         description: The volume shared-cache, first mounted by a.
         host: $CHARLY_DATA_HOME/volume/shared-cache
-`, "a running")
+`, "a realized")
 }
 
 func TestAFailedStartIsStartedAgainByItsName(t *testing.T) {
 	h, plugin, root := begin(t, "", true)
-	h.fails = "running"
+	h.fails = "realized"
 	refuse(t, plugin, root, "`charly deploy add web` starts it again", "add", "web", "web-box")
 	written := h.local
 	h.fails = ""
 	succeed(t, plugin, root, "add", "web")
-	expect(t, h, written, "web running")
+	expect(t, h, written, "web realized")
+}
+
+// TestWhatTheDriverSaysIsNoAnswer: it is on stderr, and the answer of the command alone on stdout.
+func TestWhatTheDriverSaysIsNoAnswer(t *testing.T) {
+	_, plugin, root := begin(t, "", true)
+	stdout, stderr, status := call(t, plugin, root, "add", "web", "web-box")
+	if status != 0 || !strings.HasSuffix(stdout, "web: running\n") || strings.Contains(stdout, "hello") || stderr != "the driver of web says hello\n" {
+		t.Errorf("stdout %q, stderr %q, exit status %d", stdout, stderr, status)
+	}
 }
 
 func TestARefusedDocumentIsLeftAsItWas(t *testing.T) {
@@ -591,7 +623,7 @@ one:
   pod:
     description: A shell.
     from: arch.shell
-`, "one running")
+`, "one realized")
 	}
 }
 
@@ -666,7 +698,7 @@ one:
   pod:
     description: A shell.
     from: arch.shell
-`, "web running", "one running", "web absent")
+`, "web realized", "one realized", "web absent")
 	written = h.local
 	if out := succeed(t, plugin, root, "del", "taken"); !strings.Contains(out, "charly.yml still writes it") || h.local != written {
 		t.Errorf("%q\n%s", out, h.local)
@@ -695,7 +727,7 @@ one:
   pod:
     description: A numbered repository.
     from: repo-123.shell
-`, "one running")
+`, "one realized")
 }
 
 func TestARepositoryWhoseNameHasNoLetterIsImportedAsRepo(t *testing.T) {
@@ -708,7 +740,7 @@ one:
   pod:
     description: A repository named with dots.
     from: repo-.shell
-`, "one running")
+`, "one realized")
 }
 
 func TestWhatIsNoCallSaysHowToCall(t *testing.T) {
