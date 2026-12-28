@@ -452,6 +452,26 @@ shared-cache: {volume: {description: Shared., host: /srv/cache}}
 	expect(t, h, strings.Replace(local, "type: encrypted}", "type: encrypted, host: $CHARLY_DATA_HOME/volume/web--state}", 1), "web running")
 }
 
+func TestADottedVolumeNameInTheDocumentIsNotPlaced(t *testing.T) {
+	const local = `a:
+    pod:
+        description: The shop.
+        from: web-box
+        mount:
+            data: {name: a.vol}
+    a.vol:
+        volume: {description: Inner., host: /srv/a}
+`
+	h, plugin, root := begin(t, local, true)
+	succeed(t, plugin, root, "add", "a")
+	// The dotted name is the inner volume of `a`, already in the document; only the shared volume is placed.
+	expect(t, h, local+`shared-cache:
+    volume:
+        description: The volume shared-cache, first mounted by a.
+        host: $CHARLY_DATA_HOME/volume/shared-cache
+`, "a running")
+}
+
 func TestAFailedStartIsStartedAgainByItsName(t *testing.T) {
 	h, plugin, root := begin(t, "", true)
 	h.fails = "running"

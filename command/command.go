@@ -241,7 +241,7 @@ func (h *host) place(ctx context.Context, deployment string, resolved spec.Resol
 			volume, _ := mount["name"].(string)
 			_, placed := mount["host"]
 			switch _, known := p.file[volume]; {
-			case volume != "" && !known && child(root, volume) == nil:
+			case volume != "" && !known && !strings.Contains(volume, ".") && child(root, volume) == nil:
 				set(root, volume, mapping("volume", mapping(
 					"description", text("The volume "+volume+", first mounted by "+deployment+"."),
 					"host", text("$CHARLY_DATA_HOME/volume/"+volume))))
