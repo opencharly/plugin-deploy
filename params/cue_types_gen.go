@@ -15,22 +15,7 @@ type DeploySubcommand struct {
 
 		Mutates bool `yaml:"mutates,omitempty" json:"mutates"`
 
-		Argument struct {
-			// The deployment's name.
-			Name spec.Name `yaml:"name,omitempty" json:"name"`
-
-			// The box it starts from.
-			Box string `yaml:"box,omitempty" json:"box,omitempty"`
-
-			// The kind of deployment: a pod unless vm.
-			Kind string `yaml:"kind,omitempty" json:"kind,omitempty"`
-
-			// A machine that is there already, where the candies are put to work.
-			Connect string `yaml:"connect,omitempty" json:"connect,omitempty"`
-
-			// The candies of that machine.
-			Require []string `yaml:"require,omitempty" json:"require,omitempty"`
-		} `yaml:"argument,omitempty" json:"argument"`
+		Argument AddArgument `yaml:"argument,omitempty" json:"argument"`
 
 		Place []any/* CUE closed list */ `yaml:"place,omitempty" json:"place"`
 
@@ -43,13 +28,34 @@ type DeploySubcommand struct {
 
 		Mutates bool `yaml:"mutates,omitempty" json:"mutates"`
 
-		Argument struct {
-			// The deployment's name.
-			Name spec.Name `yaml:"name,omitempty" json:"name"`
-		} `yaml:"argument,omitempty" json:"argument"`
+		Argument DelArgument `yaml:"argument,omitempty" json:"argument"`
 
 		Place []any/* CUE closed list */ `yaml:"place,omitempty" json:"place"`
 
 		Rest spec.ArgumentName `yaml:"rest,omitempty" json:"rest,omitempty"`
 	} `yaml:"del,omitempty" json:"del"`
+}
+
+// #AddArgument — the arguments of `charly deploy add`.
+type AddArgument struct {
+	// The deployment's name.
+	Name spec.Name `yaml:"name,omitempty" json:"name"`
+
+	// The box it starts from.
+	Box string `yaml:"box,omitempty" json:"box,omitempty"`
+
+	// The kind of deployment: a pod unless vm.
+	Kind string `yaml:"kind,omitempty" json:"kind,omitempty"`
+
+	// A machine that is there already, where the candies are put to work.
+	Connect string `yaml:"connect,omitempty" json:"connect,omitempty"`
+
+	// The candies of that machine.
+	Require []string `yaml:"require,omitempty" json:"require,omitempty"`
+}
+
+// #DelArgument — the arguments of `charly deploy del`.
+type DelArgument struct {
+	// The deployment's name.
+	Name spec.Name `yaml:"name,omitempty" json:"name"`
 }
