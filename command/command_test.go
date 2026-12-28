@@ -64,7 +64,7 @@ func (h *core) Get(_ context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
 		}
 		value.Document = &[]spec.DocumentReport{report}
 	default:
-		return nil, callerror.Errorf("denied", "no such store for this command")
+		return nil, callerror.Errorf("invalid", "no such store for this command")
 	}
 	answer, err := json.Marshal(value)
 	return &pb.GetOutput{Get: answer}, err
@@ -195,7 +195,7 @@ func (h *core) move(identity spec.Ref, state string, headerJSON []byte) error {
 	}
 	kind, body := h.node(string(identity))
 	if body == nil || header.Key != "kind:"+kind {
-		return callerror.Errorf("denied", "%s %s is no node of the call", header.Key, identity)
+		return callerror.Errorf("not_found", "%s %s is no node of the call", header.Key, identity)
 	}
 	if state == h.fails {
 		return callerror.Errorf("unavailable", "the engine does not answer")
