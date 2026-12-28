@@ -69,15 +69,11 @@ func run(ctx context.Context, c sdk.Command, a arguments) error {
 // addCommand runs `deploy add`: a box, a set of candies on a machine that is there, or a deployment already in
 // the local document.
 func (h *host) addCommand(ctx context.Context, a addArguments) error {
-	kind := a.Kind
-	if kind == "" {
-		kind = "pod"
-	}
 	switch {
 	case a.Box == "" && a.Connect == "" && len(a.Require) == 0:
 		return h.start(ctx, string(a.Name))
 	case a.Box != "" && a.Connect == "" && len(a.Require) == 0:
-		return h.addBox(ctx, string(a.Name), kind, a.Box)
+		return h.addBox(ctx, string(a.Name), a.Kind, a.Box)
 	case a.Box == "" && a.Connect != "" && len(a.Require) > 0:
 		return h.addLocal(ctx, string(a.Name), a.Connect, a.Require)
 	}
@@ -255,7 +251,8 @@ func (h *host) place(ctx context.Context, deployment string, resolved spec.Resol
 					"description", text("The volume "+volume+", first mounted by "+deployment+"."),
 					"host", text("$CHARLY_DATA_HOME/volume/"+volume))))
 			// The engine keeps a volume of the type `volume` itself, and a project says itself where its
-			// deployment's own volumes are.
+			// deployment's own volumes are. A deployment the local document does not write — one of an import —
+			// has no body here to take its implicit volume's host.
 			case volume == "" && !placed && mount["type"] != "volume" && !projects && body != nil:
 				set(ensure(ensure(body, "mount"), key), "host", text("$CHARLY_DATA_HOME/volume/"+deployment+"--"+key))
 			}

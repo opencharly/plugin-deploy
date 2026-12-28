@@ -147,7 +147,13 @@ func (h *core) node(name string) (string, map[string]any) {
 			value = path
 		}
 		if body, ok := h.boxes[fmt.Sprintf("%v %s", value, inner)]; ok {
-			return "candy", tree(body)
+			at := tree(body)
+			for _, kind := range []string{"pod", "vm", "local"} {
+				if node := object(at[kind]); node != nil {
+					return kind, node
+				}
+			}
+			return "candy", at
 		}
 	}
 	return "", nil
@@ -499,6 +505,15 @@ shared-cache: {volume: {description: Shared., host: /srv/cache}}
 	expect(t, h, strings.Replace(local, "type: encrypted}", "type: encrypted, host: $CHARLY_DATA_HOME/volume/web--state}", 1), "web running")
 }
 
+// TestAnImportedDeploymentGetsNoHost: the deployment is the project's import, not the local document's, so the
+// implicit volume's host has no body to be written into, and nothing is written.
+func TestAnImportedDeploymentGetsNoHost(t *testing.T) {
+	h, plugin, root := begin(t, "", true)
+	h.boxes["@github.com/opencharly/arch:v2026.276.1200 mypod"] = "{pod: {description: An imported pod., mount: {data: {path: /data}}}}"
+	succeed(t, plugin, root, "add", "arch.mypod")
+	expect(t, h, "", "arch.mypod running")
+}
+
 func TestADottedVolumeNameInTheDocumentIsNotPlaced(t *testing.T) {
 	const local = `a:
     pod:
@@ -676,6 +691,10 @@ func TestWhatIsNoCallSaysHowToCall(t *testing.T) {
 		t.Errorf("a bad --connect: exit %d: %q", status, said)
 	}
 	refuse(t, plugin, root, `--kind is pod or vm, not "local"`, "add", "web", "web-box", "--kind", "local")
+	// The plugin fills in no kind: core fills the schema's default (D-CLI-8).
+	if _, said, status := callConfig(t, plugin, root, spec.Opaque{"add": spec.Opaque{"name": "web", "box": "web-box", "kind": ""}}); status == 0 || !strings.Contains(said, `--kind is pod or vm, not ""`) {
+		t.Errorf("an empty kind: exit %d: %q", status, said)
+	}
 	refuse(t, plugin, root, "is not a name", "add", "Web", "web-box")
 	refuse(t, plugin, root, "is not <owner>/<name>[@<tag>]:<box>", "add", "web", "arch:shell")
 	expect(t, h, "")
