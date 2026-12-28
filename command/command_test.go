@@ -190,13 +190,60 @@ func object(v any) map[string]any {
 
 // call runs `charly deploy` with the arguments in the plugin's own process, and returns its output, its
 // errors and its exit status.
+// words turns the words typed after `deploy` into the config core builds from the command table (D-CLI-8).
+func words(t *testing.T, args []string) spec.Opaque {
+	t.Helper()
+	if len(args) == 0 {
+		t.Fatalf("no word after deploy")
+	}
+	switch args[0] {
+	case "del":
+		if len(args) != 2 {
+			t.Fatalf("del takes a name: %v", args)
+		}
+		return spec.Opaque{"del": spec.Opaque{"name": args[1]}}
+	case "add":
+		arg := spec.Opaque{"kind": "pod"}
+		var place []string
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--kind", "--connect":
+				i++
+				arg[strings.TrimPrefix(args[i-1], "--")] = args[i]
+			case "--require":
+				i++
+				list, _ := arg["require"].([]any)
+				arg["require"] = append(list, args[i])
+			default:
+				place = append(place, args[i])
+			}
+		}
+		if len(place) != 1 && len(place) != 2 {
+			t.Fatalf("add takes a name, and a box: %v", args)
+		}
+		arg["name"] = place[0]
+		if len(place) == 2 {
+			arg["box"] = place[1]
+		}
+		return spec.Opaque{"add": arg}
+	}
+	t.Fatalf("no command %q", args[0])
+	return nil
+}
+
 func call(t *testing.T, plugin pb.CharlyClient, root string, args ...string) (stdout, stderr string, status int) {
+	t.Helper()
+	return callConfig(t, plugin, root, words(t, args))
+}
+
+// callConfig calls the run row with the config it is given, as core would send it.
+func callConfig(t *testing.T, plugin pb.CharlyClient, root string, config spec.Opaque) (stdout, stderr string, status int) {
 	t.Helper()
 	stream, err := plugin.Run(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := map[string]any{"config": map[string]any{"args": args}, "directory": "/"}
+	request := map[string]any{"config": config, "directory": "/"}
 	if root != "" {
 		request["repo_root"] = root
 	}
@@ -517,6 +564,20 @@ func TestANameTakenInBetweenStaysTheOther(t *testing.T) {
 	expect(t, h, other)
 }
 
+func TestAnUndoThatFindsAnotherWriteLeavesIt(t *testing.T) {
+	h, plugin, root := begin(t, "", true)
+	const other = "other: {volume: {description: Another command's.}}\n"
+	h.between = map[int]func(){2: func() { h.local = other }} // the undo, after the import was written
+	_, said, status := call(t, plugin, root, "add", "one", "git.example.org/team/tools@main:absent")
+	if status == 0 || !strings.Contains(said, "is no node of the call") {
+		t.Fatalf("exit %d: %q", status, said)
+	}
+	if strings.Contains(said, "conflict") || strings.Contains(said, "the local document has changed") {
+		t.Errorf("the undo's conflict is reported: %q", said)
+	}
+	expect(t, h, other)
+}
+
 func TestManyCommandsAtOnceLoseNothing(t *testing.T) {
 	h, plugin, root := begin(t, "", true)
 	const n = 12
@@ -573,16 +634,49 @@ one:
 	}
 }
 
+func TestDelOfALocalDeploymentWithNoImport(t *testing.T) {
+	h, plugin, root := begin(t, "mine: {pod: {description: Mine.}}\n", true)
+	succeed(t, plugin, root, "del", "mine")
+	expect(t, h, "", "mine absent")
+}
+
+func TestDelTakesTheLastImportWithItsOnlyUser(t *testing.T) {
+	h, plugin, root := begin(t, "import:\n  a: '@github.com/opencharly/arch:latest'\nmine: {pod: {description: Mine., from: a.shell}}\n", true)
+	succeed(t, plugin, root, "del", "mine")
+	expect(t, h, "", "mine absent")
+}
+
+func TestARepositoryNamedWithADigitIsImportedAsRepo(t *testing.T) {
+	h, plugin, root := begin(t, "", true)
+	h.boxes["@github.com/opencharly/123:latest shell"] = "{description: A numbered repository.}"
+	succeed(t, plugin, root, "add", "one", "opencharly/123:shell")
+	expect(t, h, `import:
+  repo-123: '@github.com/opencharly/123:latest'
+one:
+  pod:
+    description: A numbered repository.
+    from: repo-123.shell
+`, "one running")
+}
+
 func TestWhatIsNoCallSaysHowToCall(t *testing.T) {
 	h, plugin, root := begin(t, "", true)
-	for _, args := range [][]string{{}, {"add"}, {"del"}, {"up", "web"}, {"del", "web", "box"}, {"add", "web", "box", "--connect", "shell"}, {"add", "web", "--connect", "shell"}, {"add", "web", "--kind", "vm"}, {"del", "web", "--kind", "vm"}, {"add", "web", "box", "--force"}} {
-		refuse(t, plugin, root, "usage: charly deploy add", args...)
+	// The command line itself (the word, a missing name, the kind's word, --help) is core's by the definition
+	// (D-CLI-8); the plugin refuses an add whose arguments it cannot take, and the values its arguments carry.
+	for _, arg := range []spec.Opaque{
+		{"name": "web", "connect": "shell"},
+		{"name": "web", "require": []string{"x"}},
+		{"name": "web", "box": "web-box", "connect": "shell", "require": []string{"x"}},
+	} {
+		if _, said, status := callConfig(t, plugin, root, spec.Opaque{"add": arg}); status == 0 || !strings.Contains(said, "deploy add: a box, or --connect with --require") {
+			t.Errorf("add %v: exit %d: %q", arg, status, said)
+		}
+	}
+	if _, said, status := callConfig(t, plugin, root, spec.Opaque{"add": spec.Opaque{"name": "web", "connect": "[", "require": []string{"x"}}}); status == 0 || !strings.Contains(said, "--connect:") {
+		t.Errorf("a bad --connect: exit %d: %q", status, said)
 	}
 	refuse(t, plugin, root, `--kind is pod or vm, not "local"`, "add", "web", "web-box", "--kind", "local")
 	refuse(t, plugin, root, "is not a name", "add", "Web", "web-box")
 	refuse(t, plugin, root, "is not <owner>/<name>[@<tag>]:<box>", "add", "web", "arch:shell")
 	expect(t, h, "")
-	if out := succeed(t, plugin, root, "add", "--help"); !strings.Contains(out, "usage: charly deploy add") {
-		t.Errorf("%q", out)
-	}
 }

@@ -5,7 +5,6 @@ package command
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -20,13 +19,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Serve answers the `run` row of `subcommand:deploy`.
-func Serve(stream pb.Charly_RunServer) error { return sdk.ServeCommand(stream, "deploy", run) }
-
-const usage = `usage: charly deploy add <name>
-       charly deploy add <name> <box> [--kind vm]
-       charly deploy add <name> --connect <venue> --require <candy>...
-       charly deploy del <name>`
+// Serve answers the `run` row of `subcommand:deploy`: the command table of `add` and `del` (D-CLI-8), whose
+// arguments core reads by the definition.
+func Serve(stream pb.Charly_RunServer) error { return sdk.ServeCommandTable(stream, "deploy", run) }
 
 // the target states of a transition this command asks for
 const (
@@ -36,43 +31,57 @@ const (
 
 var name = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) // #Name
 
-func run(ctx context.Context, c sdk.Command) error {
-	var kind, connect string
-	var require []string
-	flags := flag.NewFlagSet("deploy", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.StringVar(&kind, "kind", "pod", "")
-	flags.StringVar(&connect, "connect", "", "")
-	flags.Func("require", "", func(candy string) error { require = append(require, candy); return nil })
-	var words []string
-	for args := c.Args; len(args) > 0; {
-		if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
-			return say(c.Stdout, usage)
-		} else if err != nil {
-			return fmt.Errorf("%w\n%s", err, usage)
-		}
-		if args = flags.Args(); len(args) > 0 { // a flag may follow a word
-			words, args = append(words, args[0]), args[1:]
-		}
-	}
+// arguments is the config core sends for the command table: the one command typed is set.
+type arguments struct {
+	Add *addArguments `json:"add"`
+	Del *delArguments `json:"del"`
+}
+
+// addArguments are the arguments of `deploy add`, as its definition in #DeploySubcommand gives them.
+type addArguments struct {
+	Name    spec.Name `json:"name"`
+	Box     string    `json:"box"`
+	Kind    string    `json:"kind"`
+	Connect string    `json:"connect"`
+	Require []string  `json:"require"`
+}
+
+// delArguments is the argument of `deploy del`.
+type delArguments struct {
+	Name spec.Name `json:"name"`
+}
+
+func run(ctx context.Context, c sdk.Command, a arguments) error {
 	core, err := sdk.ExecutorForInvoke(ctx, "")
 	if err != nil {
 		return err
 	}
 	h := &host{Command: c, core: core}
-	set := map[string]bool{}
-	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	switch {
-	case len(words) == 2 && words[0] == "del" && len(set) == 0:
-		return h.del(ctx, words[1])
-	case len(words) == 2 && words[0] == "add" && len(set) == 0:
-		return h.start(ctx, words[1])
-	case len(words) == 3 && words[0] == "add" && !set["connect"] && !set["require"]:
-		return h.addBox(ctx, words[1], kind, words[2])
-	case len(words) == 2 && words[0] == "add" && set["connect"] && set["require"] && !set["kind"]:
-		return h.addLocal(ctx, words[1], connect, require)
+	case a.Add != nil && a.Del == nil:
+		return h.addCommand(ctx, *a.Add)
+	case a.Del != nil && a.Add == nil:
+		return h.del(ctx, string(a.Del.Name))
 	}
-	return errors.New(usage)
+	return errors.New("deploy: name one command, add or del")
+}
+
+// addCommand runs `deploy add`: a box, a set of candies on a machine that is there, or a deployment already in
+// the local document.
+func (h *host) addCommand(ctx context.Context, a addArguments) error {
+	kind := a.Kind
+	if kind == "" {
+		kind = "pod"
+	}
+	switch {
+	case a.Box == "" && a.Connect == "" && len(a.Require) == 0:
+		return h.start(ctx, string(a.Name))
+	case a.Box != "" && a.Connect == "" && len(a.Require) == 0:
+		return h.addBox(ctx, string(a.Name), kind, a.Box)
+	case a.Box == "" && a.Connect != "" && len(a.Require) > 0:
+		return h.addLocal(ctx, string(a.Name), a.Connect, a.Require)
+	}
+	return errors.New("deploy add: a box, or --connect with --require")
 }
 
 func say(w io.Writer, format string, a ...any) error {

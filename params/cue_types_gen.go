@@ -2,7 +2,54 @@
 
 package params
 
-// #DeploySubcommand — the arguments after the word `deploy`; the first names the subcommand.
+import (
+	"github.com/opencharly/spec/spec"
+)
+
+// #DeploySubcommand — what `charly deploy` does (D-CLI-8): `add` puts a deployment to work on this machine, `del`
+// removes it.
 type DeploySubcommand struct {
-	Args []string `yaml:"args,omitempty" json:"args"`
+	// Put a box, a set of candies on a machine that is there, or a deployment already in the local document, to work.
+	Add struct {
+		Deadline string `yaml:"deadline,omitempty" json:"deadline"`
+
+		Mutates bool `yaml:"mutates,omitempty" json:"mutates"`
+
+		Argument struct {
+			// The deployment's name.
+			Name spec.Name `yaml:"name,omitempty" json:"name"`
+
+			// The box it starts from.
+			Box string `yaml:"box,omitempty" json:"box,omitempty"`
+
+			// The kind of deployment: a pod unless vm.
+			Kind string `yaml:"kind,omitempty" json:"kind,omitempty"`
+
+			// A machine that is there already, where the candies are put to work.
+			Connect string `yaml:"connect,omitempty" json:"connect,omitempty"`
+
+			// The candies of that machine.
+			Require []string `yaml:"require,omitempty" json:"require,omitempty"`
+		} `yaml:"argument,omitempty" json:"argument"`
+
+		Place []any/* CUE closed list */ `yaml:"place,omitempty" json:"place"`
+
+		Rest spec.ArgumentName `yaml:"rest,omitempty" json:"rest,omitempty"`
+	} `yaml:"add,omitempty" json:"add"`
+
+	// Remove a deployment from this machine.
+	Del struct {
+		Deadline string `yaml:"deadline,omitempty" json:"deadline"`
+
+		Mutates bool `yaml:"mutates,omitempty" json:"mutates"`
+
+		Argument struct {
+			// The deployment's name.
+			Name spec.Name `yaml:"name,omitempty" json:"name"`
+		} `yaml:"argument,omitempty" json:"argument"`
+
+		Place []any/* CUE closed list */ `yaml:"place,omitempty" json:"place"`
+
+		Rest spec.ArgumentName `yaml:"rest,omitempty" json:"rest,omitempty"`
+	} `yaml:"del,omitempty" json:"del"`
 }
