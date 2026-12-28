@@ -507,6 +507,16 @@ shared-cache: {volume: {description: Shared., host: /srv/cache}}
 
 // TestAnImportedDeploymentGetsNoHost: the deployment is the project's import, not the local document's, so the
 // implicit volume's host has no body to be written into, and nothing is written.
+// TestDelOfAnImportedDeploymentForgetsNothing: the local document does not write the deployment, so del takes
+// nothing out of it and the import stays.
+func TestDelOfAnImportedDeploymentForgetsNothing(t *testing.T) {
+	const local = "import:\n  a: '@github.com/opencharly/arch:latest'\n"
+	h, plugin, root := begin(t, local, true)
+	h.boxes["@github.com/opencharly/arch:v2026.276.1200 mypod"] = "{pod: {description: An imported pod.}}"
+	succeed(t, plugin, root, "del", "arch.mypod")
+	expect(t, h, local, "arch.mypod absent")
+}
+
 func TestAnImportedDeploymentGetsNoHost(t *testing.T) {
 	h, plugin, root := begin(t, "", true)
 	h.boxes["@github.com/opencharly/arch:v2026.276.1200 mypod"] = "{pod: {description: An imported pod., mount: {data: {path: /data}}}}"
@@ -690,12 +700,17 @@ func TestWhatIsNoCallSaysHowToCall(t *testing.T) {
 	if _, said, status := callConfig(t, plugin, root, spec.Opaque{"add": spec.Opaque{"name": "web", "connect": "[", "require": []string{"x"}}}); status == 0 || !strings.Contains(said, "--connect:") {
 		t.Errorf("a bad --connect: exit %d: %q", status, said)
 	}
+	if _, said, status := callConfig(t, plugin, root, spec.Opaque{"add": spec.Opaque{"name": "web", "connect": " ", "require": []string{"x"}}}); status == 0 || !strings.Contains(said, "--connect: it has no value") {
+		t.Errorf("a blank --connect: exit %d: %q", status, said)
+	}
 	refuse(t, plugin, root, `--kind is pod or vm, not "local"`, "add", "web", "web-box", "--kind", "local")
 	// The plugin fills in no kind: core fills the schema's default (D-CLI-8).
 	if _, said, status := callConfig(t, plugin, root, spec.Opaque{"add": spec.Opaque{"name": "web", "box": "web-box", "kind": ""}}); status == 0 || !strings.Contains(said, `--kind is pod or vm, not ""`) {
 		t.Errorf("an empty kind: exit %d: %q", status, said)
 	}
 	refuse(t, plugin, root, "is not a name", "add", "Web", "web-box")
-	refuse(t, plugin, root, "is not <owner>/<name>[@<tag>]:<box>", "add", "web", "arch:shell")
+	for _, ref := range []string{"arch:shell", "opencharly/arch@:shell", "opencharly/arch:"} {
+		refuse(t, plugin, root, "is not <owner>/<name>[@<tag>]:<box>", "add", "web", ref)
+	}
 	expect(t, h, "")
 }
