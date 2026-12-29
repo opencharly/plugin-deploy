@@ -10,6 +10,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/opencharly/sdk/kit"
+	"github.com/opencharly/sdk/yamledit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
@@ -29,7 +30,7 @@ func (h *host) update(ctx context.Context, edit func(root *yaml.Node) error) (un
 		if err != nil {
 			return nil, fmt.Errorf("the local document: %w", err)
 		}
-		after, err := kit.EditYAML(before, edit)
+		after, err := yamledit.Edit(before, edit)
 		if err != nil {
 			return nil, err
 		}
