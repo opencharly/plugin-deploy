@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -22,12 +23,6 @@ import (
 // Serve answers the `run` row of `subcommand:deploy`: the command table of `add` and `del` (D-CLI-8), whose
 // arguments core reads by the definition.
 func Serve(stream pb.Charly_RunServer) error { return sdk.ServeCommandTable(stream, "deploy", run) }
-
-// the target states of a transition this command asks for
-const (
-	running = "running"
-	absent  = "absent"
-)
 
 var name = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) // #Name
 
@@ -193,7 +188,7 @@ func (h *host) start(ctx context.Context, deployment string) error {
 	if err := h.place(ctx, deployment, resolved); err != nil {
 		return err
 	}
-	if err := h.move(ctx, deployment, resolved.Kind, running); err != nil {
+	if _, err := h.core.Realize(ctx, "kind:"+string(resolved.Kind), spec.NodeRequest{Identity: spec.Ref(deployment)}, h.show); err != nil {
 		return fmt.Errorf("%w\n%s is written, but it does not run; `charly deploy add %[2]s` starts it again", err, deployment)
 	}
 	return say(h.Stdout, "%s: running", deployment)
@@ -209,7 +204,7 @@ func (h *host) del(ctx context.Context, deployment string) error {
 	if err != nil {
 		return err
 	}
-	if err := h.move(ctx, deployment, resolved.Kind, absent); err != nil {
+	if err := h.core.Transition(ctx, "kind:"+string(resolved.Kind), spec.TransitionRequest{Identity: spec.Ref(deployment), To: "absent"}); err != nil {
 		return err
 	}
 	if file, ok := p.file[deployment]; ok {
@@ -224,8 +219,18 @@ func (h *host) del(ctx context.Context, deployment string) error {
 	return say(h.Stdout, "%s: removed", deployment)
 }
 
-func (h *host) move(ctx context.Context, deployment string, kind spec.Word, to string) error {
-	return h.core.Transition(ctx, "kind:"+string(kind), spec.TransitionRequest{Identity: spec.Ref(deployment), To: to})
+// show prints what the driver says while it realizes a deployment, all of it on stderr: the answer of the command is
+// on stdout.
+func (h *host) show(arm spec.StreamWire) error {
+	if arm.Chunk == nil {
+		return nil
+	}
+	said, err := base64.StdEncoding.DecodeString(string(arm.Chunk.Data))
+	if err != nil {
+		return err
+	}
+	_, err = h.Stderr.Write(said)
+	return err
 }
 
 // place writes where the volumes of a deployment are, for each that has no place yet (D-DOC-4).

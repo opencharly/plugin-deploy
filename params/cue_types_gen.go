@@ -6,14 +6,15 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// #DeploySubcommand — what `charly deploy` does (D-CLI-8): `add` puts a deployment to work on this machine, `del`
-// removes it.
+// Put a deployment to work on this machine, or remove it.
 type DeploySubcommand struct {
 	// Put a box, a set of candies on a machine that is there, or a deployment already in the local document, to work.
 	Add struct {
 		Deadline string `yaml:"deadline,omitempty" json:"deadline"`
 
 		Mutates bool `yaml:"mutates,omitempty" json:"mutates"`
+
+		Interactive bool `yaml:"interactive,omitempty" json:"interactive"`
 
 		Argument AddArgument `yaml:"argument,omitempty" json:"argument"`
 
@@ -27,6 +28,8 @@ type DeploySubcommand struct {
 		Deadline string `yaml:"deadline,omitempty" json:"deadline"`
 
 		Mutates bool `yaml:"mutates,omitempty" json:"mutates"`
+
+		Interactive bool `yaml:"interactive,omitempty" json:"interactive"`
 
 		Argument DelArgument `yaml:"argument,omitempty" json:"argument"`
 
